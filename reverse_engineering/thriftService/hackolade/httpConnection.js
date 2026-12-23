@@ -19,7 +19,10 @@
 var util = require('util');
 var http = require('http');
 var https = require('https');
+var { isIPv6 } = require('node:net');
+var { Readable } = require('node:stream');
 var EventEmitter = require('events').EventEmitter;
+var { hckFetch } = require('@hackolade/fetch');
 var thrift = require('thrift');
 
 var TBufferedTransport = thrift.TBufferedTransport;
@@ -38,6 +41,7 @@ var createClient = thrift.create_client;
  *        pairs where the key is the header name string and the value is the header value string.
  * @property {boolean} https - True causes the connection to use https, otherwise http is used.
  * @property {object} nodeOptions - Options passed on to node.
+ * @property {boolean} hasClientCertificate - True sends the requests with node, because hckFetch can't send a client certificate.
  * @example
  *     //Use a connection that requires ssl/tls, closes the connection after each request,
  *     //  uses the buffered transport layer, uses the JSON protocol and directs RPC traffic
@@ -66,7 +70,7 @@ var createClient = thrift.create_client;
  *     event may also be fired when the connection can not map a response back to the
  *     appropriate client (an internal error), generating a TApplicationException.
  * @classdesc HttpConnection objects provide Thrift end point transport
- *     semantics implemented over the Node.js http.request() method.
+ *     semantics implemented over hckFetch, or over the Node.js http.request() method with a client certificate.
  * @see {@link createHttpConnection}
  */
 var HttpConnection = (exports.HttpConnection = function (options) {
@@ -224,8 +228,19 @@ util.inherits(HttpConnection, EventEmitter);
 HttpConnection.prototype.write = function (data) {
 	var self = this;
 	var opts = self.nodeOptions;
-	opts.headers['Content-length'] = data.length;
 	if (!opts.headers['Content-Type']) opts.headers['Content-Type'] = 'application/x-thrift';
+	if (!self.options.hasClientCertificate) {
+		// callbackify calls back outside of the promise: an 'error' event without a listener has to end up as an uncaught exception, which Studio shows
+		util.callbackify(sendWithHckFetch)({ connection: self, body: data }, function (err, response) {
+			if (err) {
+				self.emit('error', err);
+			} else {
+				self.responseCallback(response);
+			}
+		});
+		return;
+	}
+	opts.headers['Content-length'] = data.length;
 	var req = self.https ? https.request(opts, self.responseCallback) : http.request(opts, self.responseCallback);
 	req.on('error', function (err) {
 		self.emit('error', err);
@@ -256,6 +271,29 @@ exports.createHttpUDSConnection = function (path, options) {
 
 exports.createHttpClient = createClient;
 
+const sendWithHckFetch = async ({ connection, body }) => {
+	const { path, headers } = connection.nodeOptions;
+	const protocol = connection.https ? 'https' : 'http';
+	const host = isIPv6(connection.host) ? `[${connection.host}]` : connection.host;
+
+	const response = await hckFetch(`${protocol}://${host}:${connection.port}${path}`, {
+		method: 'POST',
+		headers: headers.cookie ? { ...headers, cookie: headers.cookie.join('; ') } : headers,
+		body,
+		// Chromium would replace the cookies of this connection with the ones it kept from an earlier sign-in
+		credentials: 'omit',
+		// Chromium would send the username and password to the address it is redirected to
+		redirect: 'error',
+	});
+	const cookies = response.headers.getSetCookie();
+
+	return Object.assign(Readable.from(Buffer.from(await response.arrayBuffer())), {
+		statusCode: response.status,
+		statusMessage: response.statusText,
+		headers: cookies.length ? { 'set-cookie': cookies } : {},
+	});
+};
+
 const getError = (response, callback) => {
 	let data = Buffer.from([]);
 	response.on('data', chunk => {
@@ -276,7 +314,6 @@ function THTTPException(response, message) {
 
 	this.name = this.constructor.name;
 	this.statusCode = response.statusCode;
-	this.response = response;
 	this.type = thrift.Thrift.TApplicationExceptionType.PROTOCOL_ERROR;
 	this.message =
 		'Received a response with a bad HTTP status code: ' +

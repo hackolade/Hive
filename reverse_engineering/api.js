@@ -29,17 +29,6 @@ module.exports = {
 			connectionInfo.mode === 'http' && (isSsl(connectionInfo.ssl) || connectionInfo.ssl === 'https'),
 		);
 
-		if (connectionInfo.ssl === 'https') {
-			const rootCas = require('ssl-root-cas').inject();
-			if (connectionInfo.httpsCA) {
-				connectionInfo.httpsCA
-					.split(',')
-					.filter(Boolean)
-					.forEach(certPath => rootCas.addFile(certPath.trim()));
-			}
-			require('https').globalAgent.options.ca = rootCas;
-		}
-
 		getSslCerts(connectionInfo, app)
 			.then(sslCerts => {
 				if (isSsl(connectionInfo.ssl)) {
@@ -63,6 +52,7 @@ module.exports = {
 						path: connectionInfo.path,
 						ssl: isSsl(connectionInfo.ssl),
 						rejectUnauthorized: connectionInfo.disableRejectUnauthorized !== true,
+						hasClientCertificate: hasClientCertificate(connectionInfo),
 						...sslCerts,
 					},
 				})()(
@@ -950,6 +940,9 @@ const getSslCerts = (options, app) => {
 };
 
 const isSsl = ssl => ssl && ssl !== 'false' && ssl !== 'https';
+
+const hasClientCertificate = ({ ssl, sslCertFile, sslKeyFile }) =>
+	ssl === 'jks' || Boolean(isSsl(ssl) && (sslCertFile || sslKeyFile));
 
 const parseMapping = line => {
 	const data = line.match(/mapped for (applications|users|groups)(?:\: (.*))/im);

@@ -218,6 +218,7 @@
 				"inputKeyword": "sslCaFile",
 				"inputType": "file",
 				"inputPlaceholder": "Certificate Authority",
+				"inputTooltip": "In HTTP mode, only used with a client certificate or a client private key. Otherwise, the certificate authorities of the operating system are used.",
 				"extensions": ["pem", "crt", "key"],
 				"dependency": {
 					"key": "ssl",
@@ -285,18 +286,6 @@
 				"dependency": {
 					"key": "ssl",
 					"value": "jks"
-				}
-			},
-			{
-				"inputLabel": "Certificate Authority",
-				"inputKeyword": "httpsCA",
-				"inputPlaceholder": "ca.crt",
-				"description": "Issued Certificate Authority",
-				"inputType": "file",
-				"extensions": ["*"],
-				"dependency": {
-					"key": "ssl",
-					"value": "https"
 				}
 			}
 		]
