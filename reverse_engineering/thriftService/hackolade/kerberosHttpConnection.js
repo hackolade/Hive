@@ -30,7 +30,7 @@ const createKerberosHttpConnection = (kerberos, logger) => (host, port, options)
 			logger.log('Kerberos HTTP: token retrieved successfully');
 
 			if (!/^YII/.test(token)) {
-				logger.log('Kerberos HTTP: token has an incorrect format. Token: ' + token);
+				logger.log('Kerberos HTTP: token has an incorrect format');
 			}
 
 			options.headers['Authorization'] = 'Negotiate : ' + token;
